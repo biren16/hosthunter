@@ -1,5 +1,5 @@
 const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-const SCAN_TIMEOUT_MS = 30_000;
+const SCAN_TIMEOUT_MS = 35_000;
 
 export async function scanDomain(domain) {
   if (import.meta.env.DEV) performance.mark("hosthunter:T1-request-sent");

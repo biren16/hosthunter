@@ -24,6 +24,8 @@ export function Overview({ data, onNavigate }) {
   const insights = analysis?.observations || buildOverviewInsights(data);
   const unavailableAnalysis = analysis?.unavailable || [];
   const subdomains = data.subdomains || {};
+  const scanMeta = data.scan_meta || {};
+  const hasTimeout = Object.values(data.module_meta || {}).some((entry) => entry?.status === "timeout");
   const dnsCount = ["A", "AAAA", "MX", "NS", "TXT"].reduce((total, key) => total + (Array.isArray(dns[key]) ? dns[key].length : 0), 0);
   const ipCount = ip.ips?.length || (ip.address ? 1 : 0);
   const technologyCount = [tech.web_server?.name, tech.edge?.name, tech.backend?.framework, tech.cms?.name, ...(tech.frontend?.frameworks || []), ...(tech.javascript_libraries || tech.javascriptLibraries || [])].filter(Boolean).length;
@@ -31,6 +33,11 @@ export function Overview({ data, onNavigate }) {
   return (
     <ResultsModuleShell kicker="Orientation · returned record" title="What did HostHunter observe?" desc="A concise reading of the returned record. Start with the observations, then open a chapter to inspect the source fields behind them.">
       <div className="overview-orientation">
+        {hasTimeout && (
+          <div className="mb-6 border border-amber-300/70 bg-amber-50 px-3 py-3 text-[12px] leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            This scan reached its deadline before all collectors finished. Returned evidence remains visible below.
+          </div>
+        )}
         <section className="overview-observations" aria-labelledby="overview-observations-title">
           <div className="overview-section-label" id="overview-observations-title">Primary observations</div>
           <div className="overview-observations__list">
@@ -69,6 +76,7 @@ export function Overview({ data, onNavigate }) {
             <RecordRow label="CDN state" value={cdn.detected === true ? "Detected" : cdn.detected === false ? "No supported match" : "Unknown"} />
             <RecordRow label="Certificate-observed names" value={subdomains.returned_count} mono />
             {typeof ssl.days_until_expiry === "number" && <RecordRow label="TLS expiry" value={`${ssl.days_until_expiry} days`} mono />}
+            {typeof scanMeta.duration_seconds === "number" && <RecordRow label="Scan duration" value={`${scanMeta.duration_seconds.toFixed(2)} s`} mono />}
           </div>
         </section>
       </div>

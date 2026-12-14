@@ -38,15 +38,19 @@ function IpRow({ ip }) {
   );
 }
 
-export function IpView({ data, error }) {
+export function IpView({ data, error, moduleMeta }) {
   if (error) return <ModuleShell kicker="IP intelligence" title="Addresses & geolocation" desc="Resolved address evidence, ASN, geolocation and reverse DNS."><ModuleErrorNote error={error} /></ModuleShell>;
   const ips = data?.ips || data?.addresses || [];
+  const isPartial = moduleMeta?.status === "partial" || ips.some((ip) => Boolean(ip?.enrichment_error)) || Boolean(data?.enrichment_error);
+  const partialStatus = isPartial ? <Status label="Partial" /> : undefined;
+
   if (!Array.isArray(ips) || ips.length === 0) {
-    if (data?.address) return <ModuleShell kicker="IP intelligence" title="Network identity" desc="Per-IP geolocation, ASN and reverse DNS."><IpRow ip={data} /></ModuleShell>;
+    if (data?.address) return <ModuleShell kicker="IP intelligence" title="Network identity" desc="Per-IP geolocation, ASN and reverse DNS." status={partialStatus}><IpRow ip={data} /></ModuleShell>;
     return <ModuleShell kicker="IP intelligence" title="Addresses & geolocation" desc="Resolved address evidence, ASN, geolocation and reverse DNS."><EmptyNote desc="No IPs resolved for this domain." /></ModuleShell>;
   }
   return (
     <ModuleShell kicker="IP intelligence" title="Addresses & geolocation" desc={`${ips.length} address${ips.length > 1 ? "es" : ""} resolved — geolocation, ASN and reverse DNS.`}
+      status={partialStatus}
       lead={<div className="results-observation results-observation--ip"><span className="results-observation__label">Primary observation</span><strong>{ips.length} public address{ips.length === 1 ? "" : "es"} returned</strong><p>{ips[0]?.organization || ips[0]?.org || ips[0]?.isp || "Network organization was not returned"}{ips[0]?.asn ? ` · ${ips[0].asn}` : ""}</p></div>}
     >
       <div className="space-y-4">

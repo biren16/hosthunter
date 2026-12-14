@@ -62,7 +62,7 @@ export function Footer({ variant = "default" }) {
           </div>
           <div className="site-footer__group">
             <span className="site-footer__label">System</span>
-            <span>8 intelligence modules</span>
+            <span>9 intelligence modules</span>
             <span>Passive collection</span>
             <span>Partial-result tolerant</span>
           </div>

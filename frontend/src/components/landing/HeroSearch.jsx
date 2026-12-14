@@ -11,6 +11,7 @@ const MODULES = [
   ["Technology", "Server, framework, CMS, frontend, and platform signals inferred from observable headers and markup."],
   ["CDN", "Resolved addresses and supported provider signals are compared to identify known CDN infrastructure."],
   ["Email security", "Published SPF and DMARC configuration, with DKIM discovery through known selectors where supported."],
+  ["Subdomains", "Certificate-observed hostnames, wildcard patterns, and validity timestamps from passive Certificate Transparency logs."],
 ];
 
 const RESPONSE_ABRIDGED = `{
@@ -23,7 +24,12 @@ const RESPONSE_ABRIDGED = `{
   "website": { "status_code": 200, "scheme": "https" },
   "cdn": { "detected": false },
   "technology": { "web_server": "gws" },
-  "email_security": { "spf": true, "dmarc": "reject", "dkim": "Unknown" }
+  "email_security": { "spf": true, "dmarc": "reject", "dkim": "Unknown" },
+  "subdomains": { "status": "complete", "returned_count": 42 },
+  "scan_meta": { "schema_version": "2", "duration_seconds": 3.04 },
+  "module_meta": { "dns": { "status": "complete" }, "subdomains": { "status": "complete" } },
+  "analysis": { "version": "1", "observations": [{ "id": "web-tls-delivery" }], "unavailable": [] },
+  "infrastructure": { "domain": "google.com", "categories": { "web_delivery": { "ipv4_addresses": ["142.250.x.x"] } } }
 }`;
 
 const RESPONSE_SAMPLE = `{
@@ -36,7 +42,12 @@ const RESPONSE_SAMPLE = `{
   "website": { "status_code": 200, "scheme": "https", "final_url": "https://www.google.com/", "security_headers": { "strict_transport_security": { "enabled": true, "value": "max-age=31536000", "description": "..." } } },
   "cdn": { "detected": false, "provider": null, "matched_ip": null, "resolved_ips": ["142.250.x.x"] },
   "technology": { "web_server": { "name": "gws", "version": null }, "backend": { "framework": null }, "cms": { "name": null }, "frontend": { "frameworks": [] } },
-  "email_security": { "spf": { "enabled": true, "record": "v=spf1 include:_spf.google.com ~all" }, "dmarc": { "enabled": true, "policy": "reject", "record": "v=DMARC1; p=reject; ..." }, "dkim": { "supported": "Unknown", "selector": null, "record": null, "reason": "No DKIM record found using common selectors; the domain may use a custom selector." } }
+  "email_security": { "spf": { "enabled": true, "record": "v=spf1 include:_spf.google.com ~all" }, "dmarc": { "enabled": true, "policy": "reject", "record": "v=DMARC1; p=reject; ..." }, "dkim": { "supported": "Unknown", "selector": null, "record": null, "reason": "No DKIM record found using common selectors; the domain may use a custom selector." } },
+  "subdomains": { "status": "complete", "returned_count": 42, "wildcard_count": 2, "apex_observed": true, "names": [{ "hostname": "mail.google.com", "wildcard": false, "issuance_count": 6 }] },
+  "scan_meta": { "schema_version": "2", "started_at": "2026-11-14T10:00:00Z", "duration_seconds": 3.04, "deadline_seconds": 20 },
+  "module_meta": { "dns": { "status": "complete", "duration_seconds": 0.18 }, "subdomains": { "status": "complete", "duration_seconds": 1.12 } },
+  "analysis": { "version": "1", "observations": [{ "id": "web-tls-delivery", "title": "Web and TLS delivery signals", "summary": "The website response used the HTTPS scheme.", "related_modules": ["website", "ssl"] }], "unavailable": [] },
+  "infrastructure": { "domain": "google.com", "categories": { "web_delivery": { "ipv4_addresses": { "value": ["142.250.x.x"], "source": "dns.A" } }, "email_infrastructure": { "mail_exchangers": { "value": ["smtp.google.com"], "source": "dns.MX" } } } }
 }`;
 
 function Reveal({ children, className = "" }) {
@@ -260,7 +271,7 @@ export function HeroSearch({ onScan, loading }) {
         <section className="landing-section landing-section--correlation response-band">
           <div className="mx-auto max-w-[1360px] px-5 sm:px-8 py-20 sm:py-24 grid lg:grid-cols-[0.95fr_1.05fr] gap-12 lg:gap-20 items-start">
             <div className="response-band__copy">
-              <h2>Eight sources. One returned record.</h2>
+              <h2>Nine sources. One returned record.</h2>
               <p>Each scan normalizes independent module results into one structured response. Successful lookups remain available alongside missing fields, unknown states, and module-level failures, preserving partial results instead of collapsing the investigation.</p>
               <div><span>POST /scan</span><span>Normalized response</span></div>
             </div>

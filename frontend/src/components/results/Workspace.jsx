@@ -10,6 +10,7 @@ import { CdnView } from "./modules/CdnCard";
 import { EmailView } from "./modules/EmailCard";
 import { SubdomainView } from "./modules/SubdomainCard";
 import { getModuleDirection } from "../../lib/moduleNavigation";
+import { getModuleEvidenceStatus } from "../../lib/evidenceStatus";
 
 const NAV = [
   { id: "overview", label: "Overview" },
@@ -32,7 +33,13 @@ export function Workspace({ data, domain, onHome }) {
   const headingRef = useRef(null);
   const errors = data.errors || {};
 
-  const errorCount = Object.keys(errors).length;
+  const moduleStatusById = Object.fromEntries(
+    NAV.filter((item) => item.id !== "overview").map((item) => [
+      item.id,
+      getModuleEvidenceStatus(data, ERROR_KEYS[item.id] || item.id),
+    ]),
+  );
+  const incompleteCount = Object.values(moduleStatusById).filter((item) => item.badge !== null).length;
   const activeIndex = NAV.findIndex((item) => item.id === active);
 
   useEffect(() => {
@@ -52,13 +59,13 @@ export function Workspace({ data, domain, onHome }) {
             <span>Public investigation</span>
             <strong>{domain}</strong>
             <small>{data.domainexists ? "Domain exists" : data.domainexists === false ? "Not detected" : "Existence unknown"}</small>
-            <em>{errorCount ? `${errorCount} source${errorCount > 1 ? "s" : ""} unavailable` : "Returned record"}</em>
+            <em>{incompleteCount ? `${incompleteCount} source${incompleteCount > 1 ? "s" : ""} incomplete or unavailable` : "Returned record"}</em>
           </div>
           <div className="results-rail__header"><span>Evidence index</span></div>
           <div className="module-nav relative flex lg:flex-col gap-1 overflow-auto lg:overflow-visible pb-3 lg:pb-0 scrollbar-none">
             {NAV.map((n, index) => {
               const isActive = active === n.id;
-              const hasError = errors[ERROR_KEYS[n.id] || n.id];
+              const badge = moduleStatusById[n.id]?.badge;
               return (
                 <button
                   key={n.id}
@@ -69,7 +76,7 @@ export function Workspace({ data, domain, onHome }) {
                 >
                   <span className="results-rail__number">{String(index).padStart(2, "0")}</span>
                   <span className="results-rail__label">{n.label}</span>
-                  {hasError && <span className="results-rail__issue">unavailable</span>}
+                  {badge && <span className="results-rail__issue">{badge}</span>}
                 </button>
               );
             })}
@@ -89,11 +96,11 @@ export function Workspace({ data, domain, onHome }) {
         <main ref={headingRef} tabIndex={-1} aria-label={`${NAV[activeIndex]?.label || "Evidence"} results`} className="min-w-0 w-full pb-12 focus:outline-none">
           <div id="active-evidence-module" key={active} data-direction={direction} role="region" aria-live="polite" aria-atomic="false" className="module-viewport w-full min-w-0">
             {active === "overview" && <Overview data={data} domain={domain} onNavigate={navigateTo} />}
-            {active === "dns" && <DnsView dnsPayload={data.dns} domainExists={data.domainexists} error={errors.dns} />}
+            {active === "dns" && <DnsView dnsPayload={data.dns} domainExists={data.domainexists} error={errors.dns} moduleMeta={data.module_meta?.dns} />}
             {active === "subdomains" && <SubdomainView data={data.subdomains} error={errors.subdomains} />}
             {active === "whois" && <WhoisView data={data.whois || {}} error={errors.whois} />}
             {active === "tls" && <SslView data={data.ssl || {}} error={errors.ssl} />}
-            {active === "ip" && <IpView data={data.ip || {}} error={errors.ip} />}
+            {active === "ip" && <IpView data={data.ip || {}} error={errors.ip} moduleMeta={data.module_meta?.ip} />}
             {active === "website" && <WebsiteView data={data.website || {}} error={errors.website} />}
             {active === "technology" && <TechView data={data.technology || {}} error={errors.technology} />}
             {active === "cdn" && <CdnView data={data.cdn || {}} error={errors.cdn} />}
