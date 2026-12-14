@@ -1,51 +1,35 @@
 # HostHunter
 
-HostHunter is an open-source passive reconnaissance tool for turning a
-domain’s publicly observable footprint into one inspectable investigation.
-It gathers evidence across independent intelligence modules and presents the
-returned record with partial results and uncertainty kept explicit.
+HostHunter is an open-source passive reconnaissance tool that turns a domain's publicly observable footprint into one inspectable investigation. It gathers evidence across nine independent modules and keeps partial results and uncertainty explicit.
 
-**Live application:** https://hosthunter-recon.vercel.app  
-**Hosted API:** https://hosthunter.onrender.com
+- Live application at https://hosthunter-recon.vercel.app
+- Hosted API at https://hosthunter.onrender.com
 
 ## What HostHunter reads
 
-Each investigation requests nine independent sources of public domain
-intelligence:
+Each investigation requests nine independent sources of public domain intelligence.
 
-1. **DNS** — A, AAAA, MX, NS, and TXT records, delegation, and mail topology.
-2. **WHOIS** — Registrar, lifecycle dates, nameservers, DNSSEC state, and
-   available registration metadata.
-3. **SSL / TLS** — Certificate identity, issuer, validity, public-key details,
-   signatures, and fingerprints.
-4. **IP intelligence** — Resolved addresses, ASN, organization, geolocation,
-   IP version, and reverse DNS.
-5. **Website** — HTTP status, redirects, metadata, final URL, and returned
-   security headers.
-6. **Technology** — Observable server, framework, CMS, frontend, and platform
-   signals inferred from headers and markup.
-7. **CDN** — Resolved-address and provider signals for known CDN infrastructure.
-8. **Email security** — Published SPF and DMARC records, plus DKIM discovery
-   through supported common selectors.
-9. **Subdomains** — Hostnames observed in public certificate-transparency
-   records, with wildcard and certificate-validity evidence.
+1. **DNS.** A, AAAA, MX, NS, and TXT records, delegation, and mail topology.
+2. **WHOIS.** Registrar, lifecycle dates, nameservers, DNSSEC state, and available registration metadata.
+3. **SSL / TLS.** Certificate identity, issuer, validity, public-key details, signatures, and fingerprints.
+4. **IP intelligence.** Resolved addresses, ASN, organization, geolocation, IP version, and reverse DNS.
+5. **Website.** HTTP status, redirects, metadata, final URL, and returned security headers.
+6. **Technology.** Observable server, framework, CMS, frontend, and platform signals inferred from headers and markup.
+7. **CDN.** Resolved-address and provider signals for known CDN infrastructure.
+8. **Email security.** Published SPF and DMARC records, plus DKIM discovery through supported common selectors.
+9. **Subdomains.** Hostnames observed in public certificate-transparency records, with wildcard and certificate-validity evidence.
 
-HostHunter does not exploit, intrude on, or actively probe a target. A failed
-lookup does not erase successful module results; unavailable, unknown, and
-not-detected states remain distinct from confirmed absence.
+HostHunter does not exploit, intrude on, or actively probe a target. A failed lookup does not erase successful module results. Unavailable, unknown, and not-detected states remain distinct from confirmed absence.
 
 ## How it works
 
-The application follows a simple flow:
-
 1. Enter a domain in the landing-page investigation control.
 2. The backend validates and normalizes the domain.
-3. The nine modules collect their available public evidence independently.
-4. The frontend presents the normalized response, module details, provenance,
-   and any module-level errors.
+3. All nine modules run in parallel under a 20-second scan deadline while sharing a per-scan `ScanContext` for DNS resolution and HTTP fetches.
+4. The backend adds `scan_meta`, `module_meta`, deterministic cross-module `analysis`, and normalized `infrastructure` evidence.
+5. The frontend presents the overview, module details, provenance, and any module-level errors.
 
-The frontend never changes the backend response schema to fit presentation
-examples. Technical values remain available alongside plain-language context.
+The frontend never changes the backend response schema to fit presentation examples. Technical values remain available alongside plain-language context.
 
 ## Repository layout
 
@@ -55,10 +39,13 @@ HostHunter/
 │   ├── main.py
 │   ├── requirements.txt
 │   ├── .env.example          # Safe template for optional backend variables
-│   ├── data/                  # CDN/IP range data
-│   ├── modules/               # Nine passive intelligence modules
-│   └── utils/                 # Shared network helpers
-├── frontend/                  # Current React application
+│   ├── analysis/             # Cross-module analysis, normalization, and comparison
+│   ├── data/                 # CDN/IP range data
+│   ├── modules/              # Nine passive intelligence modules
+│   ├── tests/                # Unit and contract tests (mocked, no network I/O)
+│   └── utils/                # Shared scan context, redirect-safe HTTP, and IP checks
+├── eval/                     # Benchmark scripts, Tranco domain list, and scan records
+├── frontend/                 # React application
 │   ├── src/
 │   │   ├── App.jsx
 │   │   ├── components/
@@ -67,8 +54,8 @@ HostHunter/
 │   │   │   ├── results/
 │   │   │   ├── layout/
 │   │   │   └── ui/
-│   │   ├── context/            # Theme state and persistence
-│   │   └── lib/                # API, validation, navigation, and semantics
+│   │   ├── context/          # Theme state and persistence
+│   │   └── lib/              # API, validation, navigation, and semantics
 │   ├── package.json
 │   ├── vite.config.js
 │   └── tailwind.config.js
@@ -101,12 +88,11 @@ cp .env.example .env
 uvicorn main:app --reload
 ```
 
-The API runs at `http://127.0.0.1:8000` and exposes interactive documentation
-at `http://127.0.0.1:8000/docs`.
+The API runs at `http://127.0.0.1:8000` and exposes interactive documentation at `http://127.0.0.1:8000/docs`.
 
-### 2. Start the current frontend
+### 2. Start the frontend
 
-In a second terminal:
+In a second terminal, install packages and start Vite.
 
 ```bash
 cd hosthunter/frontend
@@ -114,9 +100,7 @@ npm install
 npm run dev
 ```
 
-The Vite development server runs on port `5173`. By default, the frontend
-calls `http://127.0.0.1:8000`; set `VITE_API_URL` in `frontend/.env.local` to
-use another API endpoint:
+The Vite development server runs on port `5173`. By default, the frontend calls `http://127.0.0.1:8000`. Set `VITE_API_URL` in `frontend/.env.local` to use another API endpoint.
 
 ```bash
 VITE_API_URL=http://127.0.0.1:8000
@@ -126,7 +110,7 @@ VITE_API_URL=http://127.0.0.1:8000
 
 ### `POST /scan`
 
-Request:
+Request body:
 
 ```json
 {
@@ -134,11 +118,7 @@ Request:
 }
 ```
 
-The response contains the normalized domain, `domainexists`, and results for
-`dns`, `whois`, `ssl`, `ip`, `website`, `technology`, `cdn`, and
-`email_security`, plus certificate-observed `subdomains` and backend-generated
-`analysis`. When one or more modules fail, an `errors` object identifies those
-module-level failures while successful results remain in the response.
+The response contains the normalized domain, `domainexists`, and results for `dns`, `whois`, `ssl`, `ip`, `website`, `technology`, `cdn`, `email_security`, and `subdomains`, along with `scan_meta`, `module_meta`, `analysis`, and `infrastructure`. When one or more modules fail or time out, an `errors` object identifies those module-level failures while successful results remain in the response.
 
 Example shape:
 
@@ -155,27 +135,39 @@ Example shape:
   "cdn": {},
   "email_security": {},
   "subdomains": {},
+  "scan_meta": {
+    "schema_version": "2",
+    "started_at": "2026-11-14T10:00:00Z",
+    "duration_seconds": 3.04,
+    "deadline_seconds": 20
+  },
+  "module_meta": {
+    "dns": {
+      "status": "complete",
+      "duration_seconds": 0.18
+    }
+  },
   "analysis": {
     "version": "1",
     "observations": [],
     "unavailable": []
   },
+  "infrastructure": {
+    "normalizer_version": "1",
+    "domain": "google.com",
+    "categories": {}
+  },
   "errors": {}
 }
 ```
 
-Subdomain results are sourced from Cert Spotter's certificate-transparency
-index. They describe certificate-observed names and do not prove that a
-hostname currently resolves, is reachable, or remains controlled by the
-domain owner. `CERTSPOTTER_API_KEY` is optional for local evaluation; provider
-rate limits and failures remain explicit in `subdomains` and `errors`.
+Subdomain results come from Cert Spotter's certificate-transparency index. They describe certificate-observed names and do not prove that a hostname currently resolves, is reachable, or remains controlled by the domain owner. `CERTSPOTTER_API_KEY` is optional for local evaluation. Provider rate limits and failures remain explicit in `subdomains`, `module_meta`, and `errors`.
 
-Individual module fields vary with the evidence returned by the source. The
-backend is the source of truth for the response contract.
+Individual module fields vary with the evidence returned by the source. The backend is the source of truth for the response contract.
 
 ## Development checks
 
-Run these from `frontend/` before opening a change:
+Run these from `frontend/` before opening a change.
 
 ```bash
 npm run lint
@@ -185,37 +177,30 @@ npm run build
 
 The frontend test command runs the focused tests under `frontend/src/lib/`.
 
-Run the backend tests from `backend/`:
+Run the backend tests from `backend/`.
 
 ```bash
 python -m unittest discover -s tests -t .
 ```
 
-They use mocks and fixtures only and make no network requests.
+Backend tests use mocks and fixtures only and make no network requests.
 
-Backend changes should preserve the API contract, partial-result behavior,
-and explicit uncertainty semantics. Frontend changes should follow
-`DESIGN_SYSTEM.md` and keep animation independent from the data lifecycle.
+Backend changes must preserve the API contract, partial-result behavior, and explicit uncertainty semantics. Frontend changes must follow `DESIGN_SYSTEM.md` and keep animation independent from the data lifecycle.
 
-For project boundaries and the current `/scan` flow, see
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Product and design guidance
-live in `PRODUCT.md` and `DESIGN_SYSTEM.md` respectively.
+For project boundaries and the `/scan` flow, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Product and design guidance live in `PRODUCT.md` and `DESIGN_SYSTEM.md`.
 
 ## Design principles
 
-HostHunter uses an editorial, evidence-first interface rather than a
-terminal-style or cyberpunk visual language:
+HostHunter uses an editorial, evidence-first interface rather than a terminal-style or cyberpunk visual language:
 
 - serif typography for major narrative moments;
 - sans-serif typography for interface hierarchy and explanation;
 - monospace typography for returned technical evidence;
-- restrained warm ivory, black, copper, and brass accents;
-- clear distinctions between returned, unavailable, unknown, and not-detected
-  states;
+- warm ivory, black, copper, and brass accents;
+- clear distinctions between returned, unavailable, unknown, and not-detected states;
 - responsive layouts and reduced-motion support.
 
-The product is designed to help users inspect public infrastructure without
-turning incomplete evidence into unsupported conclusions.
+The product helps users inspect public infrastructure without turning incomplete evidence into unsupported conclusions.
 
 ## License
 

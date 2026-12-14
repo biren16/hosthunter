@@ -1,75 +1,75 @@
-# HostHunter — Engineering Decisions
+# HostHunter engineering decisions
 
-## 1. Modular Reconnaissance Architecture
+## 1. Modular reconnaissance architecture
 
-**Decision:** HostHunter separates reconnaissance into independent modules for DNS, WHOIS, SSL, IP intelligence, website analysis, technology detection, CDN detection, and email security.
+**Decision.** HostHunter separates reconnaissance into nine independent modules for DNS, WHOIS, SSL/TLS, IP intelligence, website analysis, technology detection, CDN detection, email security, and certificate-transparency subdomains.
 
-**Why:** Each module has a focused responsibility, making the system easier to extend and maintain as new reconnaissance capabilities are added.
+**Why.** Each module owns a focused responsibility, making the system easier to extend, test, and maintain as capabilities are added.
 
----
+## 2. Partial failure handling
 
-## 2. Partial Failure Handling
+**Decision.** A failure or timeout in one reconnaissance module does not terminate the scan.
 
-**Decision:** A failure in one reconnaissance module does not terminate the complete scan.
+**Why.** External DNS, WHOIS, HTTP, IP intelligence, and certificate-transparency lookups fail independently. Returning successful results alongside module-specific errors and partial statuses keeps the API resilient and truthful.
 
-**Why:** External DNS, WHOIS, HTTP, and IP intelligence lookups can fail independently. Returning successful results alongside module-specific errors makes the API more resilient and useful.
+## 3. Public-destination validation across redirects and TLS
 
----
+**Decision.** HTTP requests in `backend/utils/http_client.py` validate every redirect hop with `ensure_public_destination` before connecting, and `backend/modules/ssl_module.py` pins its TLS socket connection to a validated public IP from `ScanContext.public_addresses()` while passing the original domain as `server_hostname` for SNI and certificate verification.
 
-## 3. Public-Destination Validation
+**Why.** The scan endpoint accepts user-supplied domains. Checking only the initial hostname would let a public site redirect to or rebind toward private, loopback, link-local, or cloud-metadata addresses.
 
-**Decision:** HTTP requests validate the resolved destination before connecting.
+## 4. DKIM detection
 
-**Why:** The reconnaissance endpoint accepts domains supplied by users, so requests must not be allowed to reach private or internal network destinations.
+**Decision.** DKIM detection checks a defined set of common selectors and reports `Unknown` when no usable record is found.
 
----
+**Why.** A missing result does not prove DKIM is disabled. A domain may use a custom selector outside the set HostHunter checks.
 
-## 4. DKIM Detection
+## 5. Backend as the source of truth
 
-**Decision:** DKIM detection checks a defined set of common selectors and reports `Unknown` when no usable record is found.
+**Decision.** The frontend renders reconnaissance results, statuses, and observations returned by the backend rather than duplicating collection or correlation logic.
 
-**Why:** A missing result does not necessarily mean DKIM is disabled. A domain may use a custom selector that is outside the selectors HostHunter checks.
+**Why.** Centralizing collection and interpretation ensures the UI reflects the actual API contract.
 
----
+## 6. Explicit uncertainty
 
-## 5. Backend as the Source of Truth
+**Decision.** HostHunter distinguishes states such as detected, missing, invalid, partial, unavailable, and unknown instead of collapsing unsuccessful or incomplete lookups into negative results.
 
-**Decision:** The frontend renders reconnaissance results returned by the backend rather than duplicating reconnaissance logic.
+**Why.** Reconnaissance data is frequently incomplete. Representing uncertainty explicitly avoids claiming absence when a lookup did not complete.
 
-**Why:** This keeps the scan logic centralized and ensures that the information presented in the UI corresponds to the actual API response.
+## 7. No synthesized verdict or security score
 
----
+**Decision.** The API and UI do not issue a synthesized security verdict or numerical score.
 
-## 6. Explicit Uncertainty
+**Why.** Passive reconnaissance observations describe observable configuration and infrastructure, which do not justify a composite security grade. The overview orients the user to returned evidence and limitations without replacing expert judgment.
 
-**Decision:** HostHunter distinguishes between states such as detected, missing, invalid, and unknown instead of treating every unsuccessful lookup as a negative result.
+## 8. Passive certificate-transparency subdomain discovery
 
-**Why:** Reconnaissance data is inherently incomplete. Representing uncertainty explicitly avoids making claims that the scan cannot actually establish.
+**Decision.** Collect subdomain evidence from Cert Spotter's certificate-transparency search API as an additive `/scan` module returning normalized certificate-observed names, wildcard state, issuance counts, validity timestamps, provider metadata, and collection limitations.
 
----
+**Why.** Certificate-transparency records add passive hostname evidence without DNS brute forcing or active probing.
 
-## 7. No Synthesized Verdict or Security Score
+**Rejected.** Treating certificate names as live assets, resolving every returned name during the scan, or falling back silently to an undocumented provider.
 
-**Decision:** The result interface does not issue a synthesized verdict or numerical security score.
+## 9. Backend-owned correlation rules
 
-**Why:** The collected reconnaissance data provides observations about infrastructure and configuration, but does not by itself justify a precise overall security rating or conclusion. The overview orients the user to returned evidence and limitations without replacing expert judgment.
+**Decision.** Generate deterministic, evidence-referenced analysis in `backend/analysis/engine.py` after collection. Each rule emits either an observation with cited fields and limitations or an unavailable entry.
 
----
+**Why.** Keeping correlation rules on the backend preserves a single source of truth while preventing unsupported scores, severity labels, confidence ratings, or verdicts.
 
-## 8. Passive Certificate-Transparency Subdomain Discovery
+**Rejected.** Duplicating correlation logic in React or inferring reachability, origin exposure, or insecurity from missing signals.
 
-**Decision:** Add subdomain evidence from Cert Spotter's certificate-transparency search API as an additive `/scan` module. Return normalized certificate-observed names, wildcard state, issuance counts, validity timestamps, provider metadata, and explicit collection limitations.
+## 10. Parallel collection under a scan deadline and module metadata
 
-**Why:** Certificate-transparency records add passive hostname evidence without DNS brute forcing or active probing. Cert Spotter provides a documented domain search with subdomain inclusion and pagination.
+**Decision.** `backend/main.py` executes all nine collectors in parallel on `COLLECTOR_POOL` under a shared 20-second deadline (`SCAN_DEADLINE_SECONDS`), deduplicates per-scan DNS resolution and website HTTP fetches via `ScanContext`, and emits `scan_meta` and per-module `module_meta` recording `status`, `duration_seconds`, and `unresolved_record_types` for partial DNS lookups.
 
-**Rejected:** Treating certificate names as live assets, resolving every returned name during the scan, or silently falling back to an undocumented provider.
+**Why.** Sequential collection caused slow modules to push the total scan past the client timeout and hid whether a missing value came from a timeout, a crash, or genuine absence.
 
----
+**Rejected.** Running collectors sequentially or returning empty lists for timed-out DNS record types without marking them unresolved.
 
-## 9. Backend-Owned Correlation Rules
+## 11. Additive evidence normalization and conservative snapshot comparison
 
-**Decision:** Generate deterministic, evidence-referenced analysis on the backend after collection. Each rule emits an observation or an explicit unavailable entry.
+**Decision.** `backend/analysis/normalize.py` maps raw scan payloads into canonical, status-tagged fields under `infrastructure`, and `backend/analysis/compare.py` creates versioned snapshots and conservative same-domain diffs locally without network I/O.
 
-**Why:** The backend remains the source of truth, while the frontend can present the same interpretation consistently. Analysis must remain inspectable and must not manufacture scores, severity, confidence, or verdicts.
+**Why.** Comparing raw module dictionaries directly confuses reordered arrays, capture timestamps, and incomplete lookups with real infrastructure changes. Tagging every normalized field with `complete`, `partial`, or `unavailable` lets `compare` refuse unsupported removal or addition claims when either capture was incomplete.
 
-**Rejected:** Duplicating correlation logic in React or inferring current reachability, origin exposure, or insecurity from missing signals.
+**Rejected.** Diffing raw JSON directly or treating fields missing from a timed-out collector as removed infrastructure.
