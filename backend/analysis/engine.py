@@ -7,6 +7,9 @@ RULES = (
 
 
 def _module_available(scan, key):
+    meta_status = ((scan.get("module_meta") or {}).get(key) or {}).get("status")
+    if meta_status in ("unavailable", "timeout", "error"):
+        return False
     value = scan.get(key)
     return (
         key not in scan.get("errors", {})
@@ -14,6 +17,26 @@ def _module_available(scan, key):
         and not value.get("error")
         and bool(value)
     )
+
+
+def _dns_meta(scan):
+    return (scan.get("module_meta") or {}).get("dns") or {}
+
+
+def _dns_partial(scan):
+    return _dns_meta(scan).get("status") == "partial"
+
+
+def _dns_available(scan, record_types, allow_present_values=False):
+    value = scan.get("dns")
+    if not isinstance(value, dict) or value.get("error") or not value:
+        return False
+    if _dns_partial(scan):
+        unresolved = set(_dns_meta(scan).get("unresolved_record_types") or [])
+        if any(record_type not in unresolved for record_type in record_types):
+            return True
+        return allow_present_values and any(value.get(record_type) for record_type in record_types)
+    return _module_available(scan, "dns")
 
 
 def _unavailable(rule_id, modules, reason):
@@ -133,7 +156,7 @@ def _web_tls_delivery(scan):
 
 def _mail_configuration(scan):
     modules = ["dns", "email_security"]
-    if not all(_module_available(scan, key) for key in modules):
+    if not (_dns_available(scan, ("MX",)) and _module_available(scan, "email_security")):
         return None, _unavailable(
             RULES[2], modules, "DNS and email-security evidence were not both available."
         )
@@ -157,6 +180,11 @@ def _mail_configuration(scan):
         f"DMARC: {dmarc_state}; "
         f"DKIM: {_state(dkim_state)}."
     )
+    limitations = [
+        "DKIM Unknown means no supported selector was confirmed; it does not prove that DKIM is absent."
+    ]
+    if _dns_partial(scan):
+        limitations.append("DNS lookup was partial; unresolved record types may be incomplete.")
 
     return _observation(
         RULES[2],
@@ -170,15 +198,20 @@ def _mail_configuration(scan):
             "email_security.dmarc.policy",
             "email_security.dkim.supported",
         ],
-        [
-            "DKIM Unknown means no supported selector was confirmed; it does not prove that DKIM is absent."
-        ],
+        limitations,
     ), None
 
 
 def _delivery_infrastructure(scan):
     candidate_modules = ["dns", "ip", "cdn", "technology"]
-    available = [key for key in candidate_modules if _module_available(scan, key)]
+    available = [
+        key for key in candidate_modules
+        if (
+            _dns_available(scan, ("A", "AAAA"), allow_present_values=True)
+            if key == "dns"
+            else _module_available(scan, key)
+        )
+    ]
     if len(available) < 2:
         return None, _unavailable(
             RULES[3],
@@ -219,6 +252,12 @@ def _delivery_infrastructure(scan):
         else:
             signals.append("the CDN and edge-header provider signals differ")
 
+    limitations = [
+        "A missing supported CDN match does not establish direct origin exposure."
+    ]
+    if "dns" in available and _dns_partial(scan):
+        limitations.append("DNS lookup was partial; some record types did not resolve.")
+
     return _observation(
         RULES[3],
         "Delivery infrastructure signals",
@@ -232,9 +271,7 @@ def _delivery_infrastructure(scan):
             "cdn.provider",
             "technology.edge_platform.detected",
         ],
-        [
-            "A missing supported CDN match does not establish direct origin exposure."
-        ],
+        limitations,
     ), None
 
 

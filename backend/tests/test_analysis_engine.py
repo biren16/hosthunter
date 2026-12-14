@@ -123,6 +123,40 @@ class AnalysisEngineTests(unittest.TestCase):
         )
         self.assertTrue(any("partial" in limitation.lower() for limitation in observation["limitations"]))
 
+    def test_partial_dns_still_evaluates_mail_when_mx_resolved(self):
+        scan = complete_scan()
+        scan["errors"] = {"dns": "DNS lookup timed out"}
+        scan["module_meta"] = {
+            "dns": {"status": "partial", "unresolved_record_types": ["TXT"]},
+            "email_security": {"status": "complete"},
+            "ip": {"status": "complete"},
+            "cdn": {"status": "complete"},
+            "technology": {"status": "complete"},
+        }
+
+        result = build_analysis(scan)
+        observation_ids = [item["id"] for item in result["observations"]]
+
+        self.assertIn("mail-configuration", observation_ids)
+        self.assertIn("delivery-infrastructure", observation_ids)
+
+    def test_partial_dns_marks_mail_unavailable_when_mx_is_unresolved(self):
+        scan = complete_scan()
+        scan["dns"]["MX"] = []
+        scan["errors"] = {"dns": "DNS lookup timed out"}
+        scan["module_meta"] = {
+            "dns": {"status": "partial", "unresolved_record_types": ["MX", "NS", "TXT"]},
+            "email_security": {"status": "complete"},
+            "ip": {"status": "complete"},
+            "cdn": {"status": "complete"},
+            "technology": {"status": "complete"},
+        }
+
+        result = build_analysis(scan)
+
+        self.assertNotIn("mail-configuration", [item["id"] for item in result["observations"]])
+        self.assertIn("mail-configuration", [item["id"] for item in result["unavailable"]])
+
     def test_output_contains_no_forbidden_verdict_fields(self):
         serialized = json.dumps(build_analysis(complete_scan())).lower()
 

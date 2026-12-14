@@ -50,9 +50,15 @@ def _subdomain_names(scan):
     return [item.get("hostname") for item in _get(scan, "subdomains.names") or [] if item.get("hostname")]
 
 
+def _header_enabled(value):
+    if isinstance(value, dict):
+        return value.get("enabled") is True
+    return value not in (None, False, "", [])
+
+
 def _present_headers(scan):
     headers = _get(scan, "website.security_headers") or {}
-    return [name for name, value in headers.items() if value not in (None, False, "", [])]
+    return [name for name, value in headers.items() if _header_enabled(value)]
 
 
 def _cdn_provider(scan):

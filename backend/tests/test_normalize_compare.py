@@ -96,6 +96,20 @@ class NormalizeTests(unittest.TestCase):
                          ["strict_transport_security"])
         self.assertEqual(normalized["domain_control"]["nameservers"]["source"], "dns.NS")
 
+    def test_security_headers_dict_only_counts_enabled_headers(self):
+        from modules.website_module import extract_security_headers
+
+        headers = extract_security_headers({"Strict-Transport-Security": "max-age=31536000"})
+        scan = copy.deepcopy(SCAN)
+        scan["website"]["security_headers"] = headers
+
+        normalized = normalize(scan)["categories"]["web_delivery"]
+
+        self.assertEqual(
+            normalized["security_headers_present"]["value"],
+            ["strict_transport_security"],
+        )
+
     def test_unavailable_source_does_not_create_values(self):
         def website_down(scan):
             scan["website"] = {"error": "Unable to connect"}
